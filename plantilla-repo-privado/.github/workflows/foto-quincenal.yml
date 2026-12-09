@@ -1,0 +1,51 @@
+# Copia este archivo a tu repositorio PRIVADO de datos, en .github/workflows/foto-quincenal.yml
+# y cambia REPO_PUBLICO por "tu-usuario/nombre-del-repo-publico".
+name: Foto quincenal
+
+on:
+  schedule:
+    - cron: '0 6 1,15 * *'   # días 1 y 15 a las 06:00 UTC
+  workflow_dispatch:          # permite lanzarla a mano desde la pestaña Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: datos
+  cancel-in-progress: false
+
+jobs:
+  foto:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Europe/Madrid
+      REPO_PUBLICO: TU_USUARIO/TU_REPO_PUBLICO
+      RAMA_PUBLICA: main
+      ARCHIVO_DATOS: datos.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Descargar la lógica de la app (repo público)
+        run: |
+          mkdir -p .app/js .app/scripts
+          curl -fsSL "https://raw.githubusercontent.com/$REPO_PUBLICO/$RAMA_PUBLICA/js/core.js" -o .app/js/core.js
+          curl -fsSL "https://raw.githubusercontent.com/$REPO_PUBLICO/$RAMA_PUBLICA/scripts/snapshot.js" -o .app/scripts/snapshot.js
+
+      - name: Guardar foto
+        run: node .app/scripts/snapshot.js "$ARCHIVO_DATOS"
+
+      - name: Subir cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ARCHIVO_DATOS"
+          if git diff --cached --quiet; then
+            echo "Sin cambios"
+          else
+            git commit -m "Foto automática $(date +%F)"
+            git push
+          fi
