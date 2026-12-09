@@ -62,14 +62,8 @@
     isLocal() { const c = this.getConfig(); return !!c && c.mode === 'local'; },
 
     // ---------- Contraseña ----------
-    setToken(t) {
-      this.token = t;
-      try { sessionStorage.setItem(KEY_SES, t); } catch (e) { /* sin sesión: pedirá la contraseña al recargar */ }
-    },
-    restoreSession() {
-      try { this.token = sessionStorage.getItem(KEY_SES) || null; } catch (e) { this.token = null; }
-      return !!this.token;
-    },
+    // El token descifrado solo vive en memoria: al recargar o volver a abrir la app se pide la contraseña.
+    setToken(t) { this.token = t; },
     lock() {
       this.token = null;
       try { sessionStorage.removeItem(KEY_SES); } catch (e) { /* nada */ }

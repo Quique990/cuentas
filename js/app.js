@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const APP_VERSION = 4; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
@@ -1086,7 +1087,7 @@
           <button type="button" class="btn" data-action="bloquear">Bloquear ahora</button>`}
           <button type="button" class="btn danger" data-action="cerrar-sesion">Cerrar sesión</button>
         </div>
-        <p class="hint">Datos creados el ${fdate(D.createdAt)}. Fotos automáticas del histórico: días 1 y 15 de cada mes.</p>`,
+        <p class="hint">Datos creados el ${fdate(D.createdAt)}. Fotos automáticas del histórico: días 1 y 15 de cada mes.<br>Versión de la app: ${APP_VERSION}</p>`,
       onOpen(form) {
         $('#import-file', form).addEventListener('change', async e => {
           const file = e.target.files[0];
@@ -1298,7 +1299,7 @@
     if (c.mode !== 'local') {
       if (c.token && !c.enc) { S.setToken(c.token); return showCrearPassword(); } // conexión antigua sin contraseña
       if (!c.enc) return showLogin();
-      if (!S.token && !S.restoreSession()) return showUnlock();
+      if (!S.token) return showUnlock();
     }
     $('#login').hidden = true;
     $('#app').hidden = false;
