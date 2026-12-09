@@ -265,6 +265,8 @@ table.paga { width: 100%; border-collapse: collapse; font-variant-numeric: tabul
 .login-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 24px 20px; width: 100%; max-width: 420px; }
 .login-card h1 { margin: 0 0 4px; font-size: 24px; }
 .login-card hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
+.login-card h1 + .btn { margin-top: 14px; }
+.login-sub { font-size: 18px; margin: 0 0 10px; }
 /* ---------- PIN ---------- */
 .pin { text-align: center; }
 .pin-title { font-size: 17px; font-weight: 600; margin: 10px 0 4px; }

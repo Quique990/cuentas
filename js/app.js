@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 5; // igual que el ?v= de index.html
+  const APP_VERSION = 6; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
@@ -1083,7 +1083,8 @@
           <button type="button" class="btn" data-action="recargar">Recargar datos</button>
           <button type="button" class="btn" data-action="exportar">Descargar copia de seguridad (JSON)</button>
           <label class="btn">Importar copia de seguridad<input type="file" id="import-file" accept=".json,application/json" hidden></label>
-          ${c.mode === 'local' ? '' : `<button type="button" class="btn" data-action="cambiar-pass">Cambiar PIN</button>
+          ${c.mode === 'local' ? '' : `<button type="button" class="btn" data-action="cuenta">${c.nombre ? `Cuenta «${esc(c.nombre)}»: cambiar contraseña` : 'Crear cuenta para entrar desde otros dispositivos'}</button>
+          <button type="button" class="btn" data-action="cambiar-pass">Cambiar PIN</button>
           <button type="button" class="btn" data-action="bloquear">Bloquear ahora</button>`}
           <button type="button" class="btn danger" data-action="cerrar-sesion">Cerrar sesión</button>
         </div>
@@ -1125,54 +1126,97 @@
   // ======================================================================
   // INICIO DE SESIÓN Y ARRANQUE
   // ======================================================================
-  function showLogin(err) {
-    $('#app').hidden = true;
-    closeModal();
-    const L = $('#login');
-    L.hidden = false;
-    const c = S.getConfig() || {};
-    L.innerHTML = `<div class="login-card">
-      <h1>Mis cuentas</h1>
-      <p class="muted" style="margin-top:0">Tus datos se guardan en tu repositorio privado de GitHub.</p>
-      <form id="login-form" novalidate>
-        <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
-        ${F.text('owner', 'Usuario de GitHub', c.owner || '', 'autocapitalize="off" autocorrect="off" spellcheck="false"')}
-        ${F.text('repo', 'Repositorio privado de datos', c.repo || '', 'autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ej. cuentas-datos"')}
-        ${F.text('path', 'Archivo de datos', c.path || 'datos.json', 'autocapitalize="off" autocorrect="off" spellcheck="false"')}
-        <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="off"></label>
-        <button class="btn primary block" type="submit">Continuar</button>
-      </form>
-      <p class="hint">Después elegirás un PIN. El token se guarda cifrado en este dispositivo y solo se puede usar con tu PIN. Cómo crear el token: mira el README del proyecto.</p>
-      <hr>
-      <button type="button" class="btn ghost block" id="btn-local">Probar sin GitHub (modo local)</button>
-    </div>`;
-    const form = $('#login-form');
+  const NOATTR = 'autocapitalize="off" autocorrect="off" spellcheck="false"';
+
+  /* Gestiona el envío de un formulario de entrada: botón ocupado y mensaje de error. */
+  function enviarForm(form, textoBoton, fn) {
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const v = {};
-      new FormData(form).forEach((val, k) => { v[k] = String(val).trim(); });
+      new FormData(form).forEach((val, k) => { v[k] = /^pass/.test(k) ? String(val) : String(val).trim(); });
       const box = $('.form-error', form);
       const submit = $('button[type=submit]', form);
-      try {
-        if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena todos los campos');
-        submit.disabled = true;
-        submit.textContent = 'Comprobando…';
-        S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path });
-        S.setToken(v.token);
-        const r = await S.testConnection();
-        if (!r.privado && !confirm('¡Ojo! Ese repositorio es PÚBLICO y cualquiera podría ver tus datos. ¿Continuar igualmente?')) fail('Usa un repositorio privado para tus datos');
-        showCrearPin();
-      } catch (err) {
-        S.lock();
+      box.hidden = true;
+      submit.disabled = true;
+      submit.textContent = 'Comprobando…';
+      try { await fn(v); } catch (err) {
         box.textContent = err.message;
         box.hidden = false;
         submit.disabled = false;
-        submit.textContent = 'Continuar';
+        submit.textContent = textoBoton;
       }
     });
-    $('#btn-local').addEventListener('click', () => {
+  }
+
+  /* Comprueba nombre y contraseñas nuevas. */
+  function validarCuenta(v) {
+    if (!v.nombre || !v.pass) fail('Escribe un nombre y una contraseña');
+    if (v.pass.length < S.MIN_PASS) fail(`La contraseña debe tener al menos ${S.MIN_PASS} caracteres`);
+    if (v.pass !== v.pass2) fail('Las contraseñas no coinciden');
+  }
+
+  /* Iniciar sesión con nombre y contraseña (en cualquier dispositivo). */
+  function showLogin(err) {
+    const c = S.getConfig() || {};
+    const L = pantalla(`
+      <button type="button" class="btn block" id="btn-registro">Registrarse</button>
+      <p class="hint" style="text-align:center;margin-top:4px">Solo la primera vez: ahí se pone el token de GitHub.</p>
+      <hr>
+      <h2 class="login-sub">Iniciar sesión</h2>
+      <form id="login-form" novalidate>
+        <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
+        ${F.text('nombre', 'Nombre de usuario', c.nombre || '', NOATTR + ' autocomplete="username"')}
+        <label class="field"><span>Contraseña</span><input name="pass" type="password" autocomplete="current-password"></label>
+        <button class="btn primary block" type="submit">Entrar</button>
+      </form>
+      <p class="hint">Después elegirás un PIN para entrar rápido en este dispositivo.</p>
+      <hr>
+      <button type="button" class="btn ghost block" id="btn-local">Probar sin GitHub (modo local)</button>`);
+    $('#btn-registro', L).addEventListener('click', () => showRegistro());
+    enviarForm($('#login-form', L), 'Entrar', async v => {
+      if (!v.nombre || !v.pass) fail('Escribe tu nombre y tu contraseña');
+      await S.iniciarSesion(v.nombre, v.pass);
+      showCrearPin();
+    });
+    $('#btn-local', L).addEventListener('click', () => {
       S.setConfig({ mode: 'local', path: 'local' });
       boot();
+    });
+  }
+
+  /* Registro: conecta con el token de GitHub y crea la cuenta (nombre + contraseña). */
+  function showRegistro(err) {
+    const c = S.getConfig() || {};
+    const L = pantalla(`
+      <button type="button" class="btn ghost block" id="btn-volver">← Ya tengo cuenta: iniciar sesión</button>
+      <h2 class="login-sub">Registrarse</h2>
+      <form id="reg-form" novalidate>
+        <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
+        <p class="hint" style="margin-top:0"><b>Tu cuenta</b>: con esto entrarás desde cualquier dispositivo.</p>
+        ${F.text('nombre', 'Nombre de usuario', c.nombre || '', NOATTR + ' autocomplete="username"')}
+        <label class="field"><span>Contraseña (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
+        <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
+        <p class="hint"><b>GitHub</b>: dónde se guardan tus datos.</p>
+        ${F.text('owner', 'Usuario de GitHub', c.owner || '', NOATTR)}
+        ${F.text('repo', 'Repositorio privado de datos', c.repo || '', NOATTR + ' placeholder="Ej. cuentas-datos"')}
+        ${F.text('path', 'Archivo de datos', c.path || 'datos.json', NOATTR)}
+        <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="off"></label>
+        <button class="btn primary block" type="submit">Registrarse</button>
+      </form>
+      <p class="hint">El token necesita permiso <b>Contents: Read and write</b> en tu repositorio de datos y en <b>cuentas</b> (donde se guarda tu cuenta, cifrada con tu contraseña). Cómo crearlo: mira el README del proyecto.</p>`);
+    $('#btn-volver', L).addEventListener('click', () => showLogin());
+    enviarForm($('#reg-form', L), 'Registrarse', async v => {
+      validarCuenta(v);
+      if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena los datos de GitHub');
+      S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path });
+      S.setToken(v.token);
+      try {
+        const r = await S.testConnection();
+        if (!r.privado && !confirm('¡Ojo! Ese repositorio es PÚBLICO y cualquiera podría ver tus datos. ¿Continuar igualmente?')) fail('Usa un repositorio privado para tus datos');
+        if (await S.existeCuenta(v.nombre) && !confirm(`Ya existe una cuenta «${v.nombre}». ¿Reemplazarla con estos datos y esta contraseña?`)) fail('Elige otro nombre de usuario');
+        await S.guardarCuenta(v.nombre, v.pass);
+      } catch (e) { S.lock(); throw e; }
+      showCrearPin();
     });
   }
 
@@ -1299,11 +1343,11 @@
   }
 
   function olvidoPin() {
-    if (!confirm('Tendrás que volver a conectar pegando un token de GitHub y elegir un PIN nuevo. Tus datos no se pierden: siguen en GitHub. ¿Continuar?')) return;
+    if (!confirm('Tendrás que iniciar sesión con tu nombre y contraseña y elegir un PIN nuevo. Tus datos no se pierden. ¿Continuar?')) return;
     const c = S.getConfig();
     S.lock();
     try { localStorage.removeItem(KEY_FALLOS); } catch (e) { /* nada */ }
-    S.setConfig({ mode: 'github', owner: c.owner, repo: c.repo, path: c.path });
+    S.setConfig({ mode: 'github', owner: c.owner, repo: c.repo, path: c.path, nombre: c.nombre });
     showLogin();
   }
 
@@ -1381,6 +1425,41 @@
       boot();
     });
   }
+
+  /* Crear la cuenta (nombre + contraseña) desde un dispositivo ya conectado, o cambiar su contraseña. */
+  A.cuenta = () => {
+    const nombre = S.getConfig().nombre;
+    modal({
+      title: nombre ? 'Cambiar contraseña de la cuenta' : 'Cuenta para otros dispositivos',
+      body: `<p class="hint" style="margin-top:0">Con este nombre y contraseña podrás entrar en cualquier dispositivo sin volver a pegar el token.</p>
+        ${nombre ? `<input type="hidden" name="nombre" value="${esc(nombre)}"><p>Usuario: <b>${esc(nombre)}</b></p>` : F.text('nombre', 'Nombre de usuario', '', NOATTR + ' autocomplete="username"')}
+        <label class="field"><span>${nombre ? 'Nueva contraseña' : 'Contraseña'} (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
+        <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
+        <p class="hint">El token necesita permiso de escritura también en el repositorio <b>cuentas</b>.</p>`,
+      submitText: nombre ? 'Cambiar' : 'Crear cuenta',
+      onSubmit(v, form) {
+        v.nombre = String(v.nombre || '').trim();
+        validarCuenta(v);
+        const submit = $('button[type=submit]', form);
+        const box = $('.form-error', form);
+        submit.disabled = true;
+        submit.textContent = 'Guardando…';
+        (async () => {
+          if (!nombre && await S.existeCuenta(v.nombre) && !confirm(`Ya existe una cuenta «${v.nombre}». ¿Reemplazarla?`)) fail('Elige otro nombre de usuario');
+          await S.guardarCuenta(v.nombre, v.pass);
+        })().then(() => {
+          closeModal();
+          toast(nombre ? 'Contraseña cambiada' : `Cuenta «${v.nombre}» creada`);
+        }, err => {
+          box.textContent = err.message;
+          box.hidden = false;
+          submit.disabled = false;
+          submit.textContent = nombre ? 'Cambiar' : 'Crear cuenta';
+        });
+        return false;
+      }
+    });
+  };
 
   A.bloquear = () => { S.lock(); showUnlock(); };
   A['cambiar-pass'] = () => {

@@ -11,6 +11,10 @@
   const KEY_SES = 'cuentas.sesion';
   const API = 'https://api.github.com';
   const ITER = 310000;
+  // Repositorio público de la app: aquí se guardan las cuentas (cifradas) para entrar desde otros dispositivos.
+  const APP_REPO = 'Quique990/cuentas';
+  const ITER_CUENTA = 600000; // el archivo es público: más iteraciones para frenar ataques de fuerza bruta
+  const MIN_PASS = 8;
 
   function b64enc(str) {
     const bytes = new TextEncoder().encode(str);
@@ -33,12 +37,13 @@
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base,
       { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   }
-  async function cifrar(texto, pw) {
+  async function cifrar(texto, pw, iter) {
+    iter = iter || ITER;
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const clave = await derivarClave(pw, salt, ITER);
+    const clave = await derivarClave(pw, salt, iter);
     const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, clave, new TextEncoder().encode(texto)));
-    return { v: 1, iter: ITER, salt: u8ToB64(salt), iv: u8ToB64(iv), data: u8ToB64(data) };
+    return { v: 1, iter, salt: u8ToB64(salt), iv: u8ToB64(iv), data: u8ToB64(data) };
   }
   async function descifrar(enc, pw) {
     const clave = await derivarClave(pw, b64ToU8(enc.salt), enc.iter || ITER);
@@ -83,6 +88,54 @@
       delete c.token; // nunca se guarda el token sin cifrar
       this.setConfig(c);
     },
+
+    // ---------- Cuenta (nombre + contraseña) para entrar desde cualquier dispositivo ----------
+    // Archivo público cuentas/<hash del nombre>.json en el repo de la app. Dentro, cifrado con la
+    // contraseña: token, usuario de GitHub, repo y archivo de datos. El nombre no aparece en claro.
+    MIN_PASS,
+    async rutaCuenta(nombre) {
+      const n = String(nombre).trim().toLowerCase();
+      const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mis-cuentas:' + n)));
+      return `/repos/${APP_REPO}/contents/cuentas/${Array.from(h.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('')}.json`;
+    },
+    async leerCuenta(nombre) {
+      let r;
+      try {
+        r = await fetch(API + await this.rutaCuenta(nombre), { cache: 'no-store', headers: { 'Accept': 'application/vnd.github+json' } });
+      } catch (e) { throw new Error('Sin conexión con GitHub'); }
+      if (r.status === 404) return null;
+      if (r.status === 403 || r.status === 429) throw new Error('GitHub limita los intentos. Prueba dentro de un rato.');
+      if (!r.ok) throw new Error('Error de GitHub (' + r.status + ')');
+      const j = await r.json();
+      return { sha: j.sha, cuenta: JSON.parse(b64dec(j.content)) };
+    },
+    /* Entrar con nombre y contraseña: deja el dispositivo conectado (falta elegir el PIN). */
+    async iniciarSesion(nombre, pw) {
+      const f = await this.leerCuenta(nombre);
+      if (!f) throw new Error('Nombre o contraseña incorrectos');
+      let datos;
+      try { datos = JSON.parse(await descifrar(f.cuenta.enc, pw)); } catch (e) { throw new Error('Nombre o contraseña incorrectos'); }
+      this.setConfig({ mode: 'github', owner: datos.owner, repo: datos.repo, path: datos.path, nombre: String(nombre).trim() });
+      this.setToken(datos.token);
+    },
+    /* Crea o actualiza la cuenta con el token que hay en memoria. */
+    async guardarCuenta(nombre, pw) {
+      if (!this.token) throw new Error('La app está bloqueada');
+      if (String(pw).length < MIN_PASS) throw new Error(`La contraseña debe tener al menos ${MIN_PASS} caracteres`);
+      const c = this.getConfig();
+      const enc = await cifrar(JSON.stringify({ token: this.token, owner: c.owner, repo: c.repo, path: c.path }), pw, ITER_CUENTA);
+      const existente = await this.leerCuenta(nombre);
+      const body = { message: 'Cuenta de acceso', content: b64enc(JSON.stringify({ v: 1, enc })) };
+      if (existente) body.sha = existente.sha;
+      const r = await this.req(await this.rutaCuenta(nombre), { method: 'PUT', body });
+      if (r.status === 403 || r.status === 404) {
+        throw new Error(`El token no puede escribir en el repositorio ${APP_REPO}. En GitHub, edita el token y añade ese repositorio con permiso Contents: Read and write.`);
+      }
+      if (!r.ok) throw new Error('No se pudo guardar la cuenta (' + r.status + ')');
+      c.nombre = String(nombre).trim();
+      this.setConfig(c);
+    },
+    existeCuenta: async function (nombre) { return !!(await this.leerCuenta(nombre)); },
 
     // ---------- GitHub ----------
     repoPath() {
