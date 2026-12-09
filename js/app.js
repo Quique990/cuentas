@@ -1082,6 +1082,8 @@
           <button type="button" class="btn" data-action="recargar">Recargar datos</button>
           <button type="button" class="btn" data-action="exportar">Descargar copia de seguridad (JSON)</button>
           <label class="btn">Importar copia de seguridad<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+          ${c.mode === 'local' ? '' : `<button type="button" class="btn" data-action="cambiar-pass">Cambiar contraseña</button>
+          <button type="button" class="btn" data-action="bloquear">Bloquear ahora</button>`}
           <button type="button" class="btn danger" data-action="cerrar-sesion">Cerrar sesión</button>
         </div>
         <p class="hint">Datos creados el ${fdate(D.createdAt)}. Fotos automáticas del histórico: días 1 y 15 de cada mes.</p>`,
@@ -1114,7 +1116,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   A['cerrar-sesion'] = () => {
-    if (!confirm('¿Cerrar sesión? Se borrará el token de este dispositivo (tus datos siguen en GitHub).')) return;
+    if (!confirm('¿Cerrar sesión? Se borrará el token de este dispositivo y tendrás que volver a conectar (tus datos siguen en GitHub). Si solo quieres proteger la app, usa «Bloquear ahora».')) return;
     S.clearConfig();
     location.reload();
   };
@@ -1136,10 +1138,11 @@
         ${F.text('owner', 'Usuario de GitHub', c.owner || '', 'autocapitalize="off" autocorrect="off" spellcheck="false"')}
         ${F.text('repo', 'Repositorio privado de datos', c.repo || '', 'autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Ej. cuentas-datos"')}
         ${F.text('path', 'Archivo de datos', c.path || 'datos.json', 'autocapitalize="off" autocorrect="off" spellcheck="false"')}
-        <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="current-password"></label>
+        <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="off"></label>
+        ${camposNuevaPassword()}
         <button class="btn primary block" type="submit">Entrar</button>
       </form>
-      <p class="hint">El token solo se guarda en este dispositivo. Cómo crearlo: mira el README del proyecto.</p>
+      <p class="hint">El token se guarda cifrado en este dispositivo y solo se puede usar con tu contraseña. Cómo crear el token: mira el README del proyecto.</p>
       <hr>
       <button type="button" class="btn ghost block" id="btn-local">Probar sin GitHub (modo local)</button>
     </div>`;
@@ -1147,19 +1150,22 @@
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const v = {};
-      new FormData(form).forEach((val, k) => { v[k] = String(val).trim(); });
+      new FormData(form).forEach((val, k) => { v[k] = k.startsWith('pass') ? String(val) : String(val).trim(); });
       const box = $('.form-error', form);
-      if (!v.owner || !v.repo || !v.path || !v.token) { box.textContent = 'Rellena todos los campos'; box.hidden = false; return; }
       const submit = $('button[type=submit]', form);
-      submit.disabled = true;
-      submit.textContent = 'Comprobando…';
-      S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path, token: v.token });
       try {
+        if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena todos los campos');
+        validarNuevaPassword(v.pass, v.pass2);
+        submit.disabled = true;
+        submit.textContent = 'Comprobando…';
+        S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path });
+        S.setToken(v.token);
         const r = await S.testConnection();
-        if (!r.privado && !confirm('¡Ojo! Ese repositorio es PÚBLICO y cualquiera podría ver tus datos. ¿Continuar igualmente?')) throw new Error('Usa un repositorio privado para tus datos');
+        if (!r.privado && !confirm('¡Ojo! Ese repositorio es PÚBLICO y cualquiera podría ver tus datos. ¿Continuar igualmente?')) fail('Usa un repositorio privado para tus datos');
+        await S.setPassword(v.pass);
         boot();
       } catch (err) {
-        S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path, token: '' });
+        if (!(S.getConfig() || {}).enc) S.lock();
         box.textContent = err.message;
         box.hidden = false;
         submit.disabled = false;
@@ -1172,9 +1178,128 @@
     });
   }
 
+  // ---------- Contraseña de la app ----------
+  const MIN_PASS = 4;
+  function camposNuevaPassword(l1, l2) {
+    return `<label class="field"><span>${l1 || 'Contraseña de la app'}</span><input name="pass" type="password" autocomplete="new-password"></label>
+      <label class="field"><span>${l2 || 'Repite la contraseña'}</span><input name="pass2" type="password" autocomplete="new-password"></label>
+      <p class="hint" style="margin-top:-4px">Te la pedirá cada vez que abras la app. Mínimo ${MIN_PASS} caracteres.</p>`;
+  }
+  function validarNuevaPassword(p1, p2) {
+    if (!p1 || p1.length < MIN_PASS) fail(`La contraseña debe tener al menos ${MIN_PASS} caracteres`);
+    if (p1 !== p2) fail('Las contraseñas no coinciden');
+  }
+  function pantalla(html) {
+    $('#app').hidden = true;
+    closeModal();
+    const L = $('#login');
+    L.hidden = false;
+    L.innerHTML = `<div class="login-card"><h1>Mis cuentas</h1>${html}</div>`;
+    return L;
+  }
+
+  function showUnlock(err) {
+    D = null;
+    const L = pantalla(`
+      <p class="muted" style="margin-top:0">Introduce tu contraseña para entrar.</p>
+      <form id="unlock-form" novalidate>
+        <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
+        <input type="text" name="usuario" value="${esc(S.getConfig().owner || '')}" autocomplete="username" hidden>
+        <label class="field"><span>Contraseña</span><input name="pass" type="password" autocomplete="current-password"></label>
+        <button class="btn primary block" type="submit">Entrar</button>
+      </form>
+      <hr>
+      <button type="button" class="btn ghost block" id="btn-olvido">He olvidado la contraseña</button>`);
+    const form = $('#unlock-form', L);
+    const input = form.elements.pass;
+    setTimeout(() => input.focus(), 50);
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const submit = $('button[type=submit]', form);
+      const box = $('.form-error', form);
+      submit.disabled = true;
+      submit.textContent = 'Comprobando…';
+      try {
+        await S.unlock(input.value);
+        boot();
+      } catch (err2) {
+        box.textContent = err2.message;
+        box.hidden = false;
+        input.value = '';
+        input.focus();
+        submit.disabled = false;
+        submit.textContent = 'Entrar';
+      }
+    });
+    $('#btn-olvido', L).addEventListener('click', () => {
+      if (!confirm('Tendrás que volver a conectar pegando un token de GitHub y elegir una contraseña nueva. Tus datos no se pierden: siguen en GitHub. ¿Continuar?')) return;
+      const c = S.getConfig();
+      S.lock();
+      S.setConfig({ mode: 'github', owner: c.owner, repo: c.repo, path: c.path });
+      showLogin();
+    });
+  }
+
+  /* Para quien ya había conectado antes de que existiera la contraseña. */
+  function showCrearPassword() {
+    const L = pantalla(`
+      <p class="muted" style="margin-top:0">Elige una contraseña para proteger la app. Con ella se cifra tu token en este dispositivo.</p>
+      <form id="pass-form" novalidate>
+        <div class="form-error" hidden></div>
+        ${camposNuevaPassword()}
+        <button class="btn primary block" type="submit">Guardar y entrar</button>
+      </form>`);
+    const form = $('#pass-form', L);
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const box = $('.form-error', form);
+      try {
+        validarNuevaPassword(form.elements.pass.value, form.elements.pass2.value);
+        await S.setPassword(form.elements.pass.value);
+        boot();
+      } catch (err) {
+        box.textContent = err.message;
+        box.hidden = false;
+      }
+    });
+  }
+
+  A.bloquear = () => { S.lock(); showUnlock(); };
+  A['cambiar-pass'] = () => {
+    modal({
+      title: 'Cambiar contraseña',
+      body: '<label class="field"><span>Contraseña actual</span><input name="actual" type="password" autocomplete="current-password"></label>' +
+        camposNuevaPassword('Contraseña nueva', 'Repite la contraseña nueva'),
+      onSubmit(v, form) {
+        validarNuevaPassword(v.pass, v.pass2);
+        const submit = $('button[type=submit]', form);
+        submit.disabled = true;
+        (async () => {
+          try {
+            await S.checkPassword(v.actual || '');
+            await S.setPassword(v.pass);
+            closeModal();
+            toast('Contraseña cambiada');
+          } catch (err) {
+            const box = $('.form-error', form);
+            box.textContent = err.message === 'Contraseña incorrecta' ? 'La contraseña actual no es correcta' : err.message;
+            box.hidden = false;
+            submit.disabled = false;
+          }
+        })();
+        return false;
+      }
+    });
+  };
+
   async function boot() {
     const c = S.getConfig();
-    if (!c || (c.mode !== 'local' && !c.token)) return showLogin();
+    if (!c) return showLogin();
+    if (c.mode !== 'local') {
+      if (c.token && !c.enc) { S.setToken(c.token); return showCrearPassword(); } // conexión antigua sin contraseña
+      if (!c.enc) return showLogin();
+      if (!S.token && !S.restoreSession()) return showUnlock();
+    }
     $('#login').hidden = true;
     $('#app').hidden = false;
     $('#view').innerHTML = '<p class="loading">Cargando…</p>';
@@ -1193,9 +1318,20 @@
     }
   }
 
-  // Si la app se queda abierta varios días, crea la foto quincenal al volver.
+  // Bloqueo tras 5 minutos en segundo plano, y foto quincenal si la app se queda abierta varios días.
+  const BLOQUEO_MS = 5 * 60 * 1000;
+  let ocultoDesde = null;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && D && C.ensureAutoSnapshots(D)) commit();
+    if (document.visibilityState === 'hidden') { ocultoDesde = Date.now(); return; }
+    const c = S.getConfig();
+    if (ocultoDesde && Date.now() - ocultoDesde > BLOQUEO_MS && c && c.mode !== 'local' && c.enc && S.token && !guardando) {
+      ocultoDesde = null;
+      S.lock();
+      showUnlock();
+      return;
+    }
+    ocultoDesde = null;
+    if (D && C.ensureAutoSnapshots(D)) commit();
   });
 
   boot();

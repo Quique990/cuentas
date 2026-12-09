@@ -43,6 +43,9 @@ Abre la app y rellena:
 - **Repositorio privado de datos**: `cuentas-datos`
 - **Archivo de datos**: `datos.json`
 - **Token**: el que acabas de crear
+- **Contraseña de la app**: la que quieras (mínimo 4 caracteres)
+
+Desde entonces, en ese dispositivo solo te pedirá la **contraseña**: al abrir la app y cuando vuelvas a ella tras más de 5 minutos en segundo plano. En **Ajustes** puedes cambiarla o bloquear la app al momento. Si la olvidas, pulsa *He olvidado la contraseña* y vuelve a conectar con tu token; tus datos no se pierden.
 
 La primera vez se crea `datos.json` con dos bolsas fijas: **Corto Plazo** e **Inversiones**.
 
@@ -95,7 +98,9 @@ Con **Ver todas** se muestran todas.
 
 ## Seguridad
 
-- El token solo da acceso al repositorio privado de datos. **Cerrar sesión** (en Ajustes) lo borra del dispositivo.
+- El token solo da acceso al repositorio privado de datos.
+- En el dispositivo, el token se guarda **cifrado con tu contraseña** (PBKDF2 + AES-GCM). Sin la contraseña no se puede usar. **Cerrar sesión** (en Ajustes) lo borra del dispositivo.
+- Elige una contraseña que no sea fácil de adivinar: es lo que protege el token si alguien accede a tu navegador.
 - No inicies sesión en ordenadores compartidos.
 - Todas tus webs de GitHub Pages (`TU_USUARIO.github.io/...`) comparten almacenamiento del navegador. No publiques en tu cuenta páginas con código de terceros en el que no confíes.
 - En **Ajustes** puedes descargar una copia de seguridad en JSON e importarla. El repositorio privado además guarda el historial de todos los cambios.

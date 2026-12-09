@@ -1,13 +1,16 @@
 /*
  * Guardado de datos.
  *  - Modo GitHub: lee y escribe un archivo JSON en tu repositorio privado mediante la API de GitHub.
+ *    El token se guarda cifrado con la contraseña de la app (PBKDF2 + AES-GCM); sin la contraseña no se puede usar.
  *  - Modo local: guarda los datos solo en este navegador (para probar).
  */
 (function () {
   'use strict';
   const KEY_CFG = 'cuentas.config';
   const KEY_LOCAL = 'cuentas.datosLocales';
+  const KEY_SES = 'cuentas.sesion';
   const API = 'https://api.github.com';
+  const ITER = 310000;
 
   function b64enc(str) {
     const bytes = new TextEncoder().encode(str);
@@ -21,17 +24,71 @@
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new TextDecoder().decode(bytes);
   }
+  const u8ToB64 = u8 => { let s = ''; u8.forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
+  const b64ToU8 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+
+  // ---------- Cifrado del token ----------
+  async function derivarClave(pw, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base,
+      { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function cifrar(texto, pw) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const clave = await derivarClave(pw, salt, ITER);
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, clave, new TextEncoder().encode(texto)));
+    return { v: 1, iter: ITER, salt: u8ToB64(salt), iv: u8ToB64(iv), data: u8ToB64(data) };
+  }
+  async function descifrar(enc, pw) {
+    const clave = await derivarClave(pw, b64ToU8(enc.salt), enc.iter || ITER);
+    try {
+      const out = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToU8(enc.iv) }, clave, b64ToU8(enc.data));
+      return new TextDecoder().decode(out);
+    } catch (e) {
+      throw new Error('Contraseña incorrecta');
+    }
+  }
 
   const Store = {
     sha: null,
+    token: null, // token descifrado, solo en memoria mientras la app está desbloqueada
 
     getConfig() {
       try { return JSON.parse(localStorage.getItem(KEY_CFG)); } catch (e) { return null; }
     },
     setConfig(c) { localStorage.setItem(KEY_CFG, JSON.stringify(c)); },
-    clearConfig() { localStorage.removeItem(KEY_CFG); this.sha = null; },
+    clearConfig() { localStorage.removeItem(KEY_CFG); this.lock(); this.sha = null; },
     isLocal() { const c = this.getConfig(); return !!c && c.mode === 'local'; },
 
+    // ---------- Contraseña ----------
+    setToken(t) {
+      this.token = t;
+      try { sessionStorage.setItem(KEY_SES, t); } catch (e) { /* sin sesión: pedirá la contraseña al recargar */ }
+    },
+    restoreSession() {
+      try { this.token = sessionStorage.getItem(KEY_SES) || null; } catch (e) { this.token = null; }
+      return !!this.token;
+    },
+    lock() {
+      this.token = null;
+      try { sessionStorage.removeItem(KEY_SES); } catch (e) { /* nada */ }
+    },
+    async unlock(pw) {
+      this.setToken(await descifrar(this.getConfig().enc, pw));
+    },
+    async checkPassword(pw) {
+      await descifrar(this.getConfig().enc, pw);
+    },
+    async setPassword(pw) {
+      if (!this.token) throw new Error('La app está bloqueada');
+      const c = this.getConfig();
+      c.enc = await cifrar(this.token, pw);
+      delete c.token; // nunca se guarda el token sin cifrar
+      this.setConfig(c);
+    },
+
+    // ---------- GitHub ----------
     repoPath() {
       const c = this.getConfig();
       return `/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}`;
@@ -43,9 +100,9 @@
 
     async req(path, opts) {
       opts = opts || {};
-      const c = this.getConfig();
+      if (!this.token) throw new Error('La app está bloqueada');
       const headers = {
-        'Authorization': 'Bearer ' + c.token,
+        'Authorization': 'Bearer ' + this.token,
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28'
       };
@@ -61,7 +118,7 @@
       } catch (e) {
         throw new Error('Sin conexión con GitHub');
       }
-      if (r.status === 401) throw new Error('El token no es válido o ha caducado');
+      if (r.status === 401) throw new Error('El token no es válido o ha caducado. Crea uno nuevo y vuelve a conectar.');
       return r;
     },
 
