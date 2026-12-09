@@ -78,6 +78,8 @@
       if (!this.token) throw new Error('La app está bloqueada');
       const c = this.getConfig();
       c.enc = await cifrar(this.token, pw);
+      c.enc.pin = /^\d+$/.test(pw);
+      c.enc.len = pw.length;
       delete c.token; // nunca se guarda el token sin cifrar
       this.setConfig(c);
     },
