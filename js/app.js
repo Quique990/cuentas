@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 10; // igual que el ?v= de index.html
+  const APP_VERSION = 11; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
