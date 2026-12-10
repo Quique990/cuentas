@@ -31,33 +31,26 @@ Esta *GitHub Action* guarda cada **día 1 y 15** una foto de cuánto dinero hay 
 
 1. GitHub → foto de perfil → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. **Expiration**: el máximo que te deje (por ejemplo 1 año). Apúntate cuándo caduca.
-3. **Repository access**: *Only select repositories* → elige `cuentas-datos` y `cuentas` (en este último se guarda tu cuenta de acceso, cifrada).
+3. **Repository access**: *Only select repositories* → elige **solo** `cuentas-datos`.
 4. **Permissions → Repository permissions → Contents**: **Read and write**.
 5. Genera el token y cópialo (empieza por `github_pat_…`).
 
-### 4. Registrarse (una sola vez)
+### 4. Primera vez en cada dispositivo
 
-Abre la app, pulsa **Registrarse** y rellena:
+Abre la app y rellena:
 
-- **Nombre de usuario** y **contraseña** (mínimo 8 caracteres): tu cuenta para entrar desde cualquier dispositivo
 - **Usuario de GitHub**: tu usuario
 - **Repositorio privado de datos**: `cuentas-datos`
 - **Archivo de datos**: `datos.json`
 - **Token**: el que acabas de crear
 
-Después elige un **PIN** de 4 a 6 números (te lo pide dos veces).
-
-> Si haces tu propia copia del código, cambia `APP_REPO` en `js/storage.js` por `TU_USUARIO/TU_REPO_PUBLICO`.
-
-### Entrar desde otro dispositivo
-
-Abre la app, escribe tu **nombre de usuario y contraseña** en *Iniciar sesión* y elige un PIN para ese dispositivo. No hace falta el token.
+Pulsa **Continuar**. En el primer dispositivo eliges un **PIN** de 4 a 6 números; en los siguientes te pide **ese mismo PIN**. El PIN es único para todos tus dispositivos: su huella (no el PIN) se guarda en `pin.json` de tu repositorio privado.
 
 ### El día a día
 
-En cada dispositivo solo te pedirá el **PIN**: al abrir o recargar la app y cuando vuelvas a ella tras más de 5 minutos en segundo plano. Tras 5 intentos fallidos hay que esperar un poco antes de volver a probar. En **Ajustes** puedes cambiar el PIN, cambiar la contraseña de la cuenta o bloquear la app al momento. Si olvidas el PIN, pulsa *He olvidado el PIN* y vuelve a entrar con tu nombre y contraseña. Si olvidas la contraseña, vuelve a **Registrarte** con el mismo nombre y el token.
+Solo te pedirá el **PIN**: al abrir o recargar la app y cuando vuelvas a ella tras más de 5 minutos en segundo plano. Tras 5 intentos fallidos hay que esperar un poco antes de volver a probar. En **Ajustes** puedes cambiar el PIN (cambia en todos tus dispositivos: los demás te pedirán el nuevo la próxima vez) o bloquear la app. Si olvidas el PIN, pulsa *He olvidado el PIN*, vuelve a pegar el token y elige uno nuevo.
 
-Cuando el token caduque, crea uno nuevo y vuelve a **Registrarte** con el mismo nombre.
+Cuando el token caduque, crea uno nuevo, pulsa *He olvidado el PIN* y pega el token nuevo.
 
 La primera vez se crea `datos.json` con dos bolsas fijas: **Corto Plazo** e **Inversiones**.
 
@@ -110,8 +103,7 @@ Con **Ver todas** se muestran todas.
 
 ## Seguridad
 
-- El token solo da acceso al repositorio privado de datos y al de la app.
-- Tu cuenta se guarda en `cuentas/` de este repositorio público, **cifrada con tu contraseña** (PBKDF2 con 600 000 iteraciones + AES-GCM). Ni el token ni tu nombre aparecen en claro, pero cualquiera puede descargar ese archivo e intentar adivinar la contraseña: usa una **larga y única** (por ejemplo tres o cuatro palabras al azar).
+- El token solo da acceso al repositorio privado de datos.
 - En el dispositivo, el token se guarda **cifrado con tu PIN** (PBKDF2 + AES-GCM). Sin el PIN no se puede usar. **Cerrar sesión** (en Ajustes) lo borra del dispositivo.
 - Un PIN protege bien contra alguien que coja tu móvil, pero tiene pocas combinaciones: si alguien copiara los datos de tu navegador podría probarlas todas. Usa 6 cifras para más seguridad y no lo repitas en otros sitios.
 - No inicies sesión en ordenadores compartidos.

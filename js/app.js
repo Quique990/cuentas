@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 9; // igual que el ?v= de index.html
+  const APP_VERSION = 10; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
@@ -1083,8 +1083,7 @@
           <button type="button" class="btn" data-action="recargar">Recargar datos</button>
           <button type="button" class="btn" data-action="exportar">Descargar copia de seguridad (JSON)</button>
           <label class="btn">Importar copia de seguridad<input type="file" id="import-file" accept=".json,application/json" hidden></label>
-          ${c.mode === 'local' ? '' : `<button type="button" class="btn" data-action="cuenta">${c.nombre ? `Cuenta «${esc(c.nombre)}»: cambiar contraseña` : 'Crear cuenta para entrar desde otros dispositivos'}</button>
-          <button type="button" class="btn" data-action="cambiar-pass">Cambiar PIN</button>
+          ${c.mode === 'local' ? '' : `<button type="button" class="btn" data-action="cambiar-pass">Cambiar PIN</button>
           <button type="button" class="btn" data-action="bloquear">Bloquear ahora</button>`}
           <button type="button" class="btn danger" data-action="cerrar-sesion">Cerrar sesión</button>
         </div>
@@ -1148,80 +1147,37 @@
     });
   }
 
-  /* Comprueba nombre y contraseñas nuevas. */
-  function validarCuenta(v) {
-    if (!v.nombre || !v.pass) fail('Escribe un nombre y una contraseña');
-    if (v.pass.length < S.MIN_PASS) fail(`La contraseña debe tener al menos ${S.MIN_PASS} caracteres`);
-    if (v.pass !== v.pass2) fail('Las contraseñas no coinciden');
-  }
-
-  /* Iniciar sesión con nombre y contraseña (en cualquier dispositivo). */
+  /* Primera vez en un dispositivo: usuario de GitHub, repositorio y token privado. */
   function showLogin(err) {
     const c = S.getConfig() || {};
     const L = pantalla(`
-      <button type="button" class="btn block" id="btn-registro">Registrarse</button>
-      <p class="hint" style="text-align:center;margin-top:4px">Solo la primera vez: ahí se pone el token de GitHub.</p>
-      <hr>
-      <h2 class="login-sub">Iniciar sesión</h2>
+      <p class="muted" style="margin-top:0">Primera vez en este dispositivo: conecta con tu repositorio privado de GitHub.</p>
       <form id="login-form" novalidate>
-        <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
-        ${F.text('nombre', 'Nombre de usuario', c.nombre || '', NOATTR + ' autocomplete="username"')}
-        <label class="field"><span>Contraseña</span><input name="pass" type="password" autocomplete="current-password"></label>
-        <button class="btn primary block" type="submit">Entrar</button>
-      </form>
-      <p class="hint">Después elegirás un PIN para entrar rápido en este dispositivo.</p>
-      <hr>
-      <button type="button" class="btn ghost block" id="btn-local">Probar sin GitHub (modo local)</button>`);
-    $('#btn-registro', L).addEventListener('click', () => showRegistro());
-    enviarForm($('#login-form', L), 'Entrar', async v => {
-      if (!v.nombre || !v.pass) fail('Escribe tu nombre y tu contraseña');
-      await S.iniciarSesion(v.nombre, v.pass);
-      showCrearPin();
-    });
-    $('#btn-local', L).addEventListener('click', () => {
-      S.setConfig({ mode: 'local', path: 'local' });
-      boot();
-    });
-  }
-
-  /* Registro: conecta con el token de GitHub y crea la cuenta (nombre + contraseña). */
-  function showRegistro(err) {
-    const c = S.getConfig() || {};
-    const L = pantalla(`
-      <button type="button" class="btn ghost block" id="btn-volver">← Ya tengo cuenta: iniciar sesión</button>
-      <h2 class="login-sub">Registrarse</h2>
-      <form id="reg-form" novalidate>
         <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
         ${F.text('owner', 'Usuario de GitHub', c.owner || '', NOATTR)}
         ${F.text('repo', 'Repositorio privado de datos', c.repo || '', NOATTR + ' placeholder="Ej. cuentas-datos"')}
         ${F.text('path', 'Archivo de datos', c.path || 'datos.json', NOATTR)}
         <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="off"></label>
-        <details class="avanzadas" id="reg-cuenta"><summary>Crear cuenta con nombre y contraseña (opcional)</summary>
-          <p class="hint">Para entrar en otros dispositivos sin el token. El token necesita además permiso de escritura en el repositorio <b>cuentas</b>.</p>
-          ${F.text('nombre', 'Nombre de usuario', '', NOATTR + ' autocomplete="username"')}
-          <label class="field"><span>Contraseña (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
-          <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
-        </details>
         <button class="btn primary block" type="submit">Continuar</button>
       </form>
-      <p class="hint">Después elegirás un PIN. El token se guarda cifrado en este dispositivo. Cómo crearlo: mira el README del proyecto.</p>`);
-    $('#btn-volver', L).addEventListener('click', () => showLogin());
-    enviarForm($('#reg-form', L), 'Continuar', async v => {
-      if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena los datos de GitHub y el token');
-      // Solo si el desplegable está abierto: el navegador puede autorrellenar esos campos aunque estén ocultos
-      const conCuenta = $('#reg-cuenta', L).open && !!(v.nombre || v.pass);
-      if (conCuenta) validarCuenta(v);
+      <p class="hint">Después te pedirá tu PIN (el mismo en todos tus dispositivos). El token se guarda cifrado en este dispositivo.</p>
+      <hr>
+      <button type="button" class="btn ghost block" id="btn-local">Probar sin GitHub (modo local)</button>`);
+    enviarForm($('#login-form', L), 'Continuar', async v => {
+      if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena todos los campos');
       S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path });
       S.setToken(v.token);
+      let pinRepo;
       try {
         const r = await S.testConnection();
         if (!r.privado && !confirm('¡Ojo! Ese repositorio es PÚBLICO y cualquiera podría ver tus datos. ¿Continuar igualmente?')) fail('Usa un repositorio privado para tus datos');
-        if (conCuenta) {
-          if (await S.existeCuenta(v.nombre) && !confirm(`Ya existe una cuenta «${v.nombre}». ¿Reemplazarla con estos datos y esta contraseña?`)) fail('Elige otro nombre de usuario');
-          await S.guardarCuenta(v.nombre, v.pass);
-        }
+        pinRepo = await S.leerPin();
       } catch (e) { S.lock(); throw e; }
-      showCrearPin();
+      pinTrasConectar(pinRepo);
+    });
+    $('#btn-local', L).addEventListener('click', () => {
+      S.setConfig({ mode: 'local', path: 'local' });
+      boot();
     });
   }
 
@@ -1348,14 +1304,22 @@
   }
 
   function olvidoPin() {
-    if (!confirm('Tendrás que iniciar sesión con tu nombre y contraseña y elegir un PIN nuevo. Tus datos no se pierden. ¿Continuar?')) return;
+    if (!confirm('Tendrás que volver a pegar tu token de GitHub y después podrás elegir un PIN nuevo. Tus datos no se pierden. ¿Continuar?')) return;
     const c = S.getConfig();
     S.lock();
     try { localStorage.removeItem(KEY_FALLOS); } catch (e) { /* nada */ }
-    S.setConfig({ mode: 'github', owner: c.owner, repo: c.repo, path: c.path, nombre: c.nombre });
+    S.setConfig({ mode: 'github', owner: c.owner, repo: c.repo, path: c.path });
     showLogin();
   }
 
+  function pinCorrecto() { try { localStorage.removeItem(KEY_FALLOS); } catch (e) { /* nada */ } }
+  function pinFallido(a) {
+    const f = registrarFallo();
+    const s = esperaRestante();
+    a.error(s ? textoEspera(s) : `PIN incorrecto${f.n >= 3 ? ` (${5 - f.n} intentos antes de tener que esperar)` : ''}`);
+  }
+
+  /* PIN guardado en este dispositivo (cifra el token). */
   function showUnlock() {
     D = null;
     const c = S.getConfig();
@@ -1369,26 +1333,73 @@
         const s = esperaRestante();
         if (s) return a.error(textoEspera(s));
         a.busy(true);
-        try {
-          await S.unlock(pin);
-          try { localStorage.removeItem(KEY_FALLOS); } catch (e) { /* nada */ }
-          boot();
-        } catch (e) {
-          a.busy(false);
-          const f = registrarFallo();
-          const s2 = esperaRestante();
-          a.error(s2 ? textoEspera(s2) : `PIN incorrecto${f.n >= 3 ? ` (${5 - f.n} intentos antes de tener que esperar)` : ''}`);
-        }
+        try { await S.unlock(pin); } catch (e) { a.busy(false); return pinFallido(a); }
+        pinCorrecto();
+        pinRecienIntroducido = pin;
+        boot();
       }
     });
     const s = esperaRestante();
     if (s) api.error(textoEspera(s));
   }
 
-  /* Quien eligió una contraseña de texto en la versión anterior: entra con ella y elige un PIN. */
+  /*
+   * Tras pegar el token (o si el PIN cambió en otro dispositivo): si ya hay PIN en el repositorio
+   * se pide ese mismo PIN; si no, se elige uno y se guarda en el repositorio.
+   */
+  function pinTrasConectar(pinRepo, titulo) {
+    const L = pantalla('<div id="pin-box"></div>');
+    const box = $('#pin-box', L);
+    const elegir = sub => crearPinFlow(box, sub, async pin => {
+      await S.guardarPin(pin);
+      pinCorrecto();
+      boot();
+    });
+    if (!pinRepo) return elegir(`De ${PIN_MIN} a ${PIN_MAX} números. Será el mismo en todos tus dispositivos.`);
+    const p = pinRepo.pin;
+    const api = pinPad(box, {
+      titulo: titulo || 'Introduce tu PIN',
+      sub: 'El mismo que usas en tus otros dispositivos.',
+      len: p.len,
+      async onComplete(pin, a) {
+        const s = esperaRestante();
+        if (s) return a.error(textoEspera(s));
+        a.busy(true);
+        if (!(await S.pinCoincide(pin, p))) { a.busy(false); return pinFallido(a); }
+        await S.setPassword(pin, p.id);
+        pinCorrecto();
+        boot();
+      }
+    });
+    const olvido = document.createElement('div');
+    olvido.innerHTML = '<hr><button type="button" class="btn ghost block">He olvidado el PIN: elegir uno nuevo</button>';
+    L.querySelector('.login-card').insertBefore(olvido, box.nextSibling);
+    $('button', olvido).addEventListener('click', () => {
+      if (!confirm('Elegirás un PIN nuevo y será el que uses en todos tus dispositivos. ¿Continuar?')) return;
+      olvido.remove();
+      elegir('Será el nuevo PIN de todos tus dispositivos.');
+    });
+    const s = esperaRestante();
+    if (s) api.error(textoEspera(s));
+  }
+
+  /* Comprueba que el PIN de este dispositivo es el del repositorio. Devuelve false si hay que pedir el nuevo. */
+  let pinRecienIntroducido = null;
+  async function sincronizarPin() {
+    const pin = pinRecienIntroducido;
+    pinRecienIntroducido = null;
+    const pinRepo = await S.leerPin();
+    if (!pinRepo) { if (pin) await S.guardarPin(pin); return true; } // primer dispositivo: sube su PIN
+    if (S.getConfig().enc.pinId === pinRepo.pin.id) return true;
+    if (pin && await S.pinCoincide(pin, pinRepo.pin)) { await S.setPassword(pin, pinRepo.pin.id); return true; }
+    pinTrasConectar(pinRepo, 'Has cambiado el PIN en otro dispositivo. Introduce el nuevo');
+    return false;
+  }
+
+  /* Quien eligió una contraseña de texto en una versión anterior: entra con ella y pasa al PIN. */
   function showUnlockLegacy(err) {
     const L = pantalla(`
-      <p class="muted" style="margin-top:0">Ahora la app usa un PIN. Introduce tu contraseña anterior una última vez y después elegirás el PIN.</p>
+      <p class="muted" style="margin-top:0">Ahora la app usa un PIN. Introduce tu contraseña anterior una última vez y después pasarás al PIN.</p>
       <form id="unlock-form" novalidate>
         <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
         <input type="text" name="usuario" value="${esc(S.getConfig().owner || '')}" autocomplete="username" hidden>
@@ -1398,74 +1409,13 @@
       <hr>
       <button type="button" class="btn ghost block" id="btn-olvido">He olvidado la contraseña</button>`);
     const form = $('#unlock-form', L);
-    const input = form.elements.pass;
-    setTimeout(() => input.focus(), 50);
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const submit = $('button[type=submit]', form);
-      const box = $('.form-error', form);
-      submit.disabled = true;
-      submit.textContent = 'Comprobando…';
-      try {
-        await S.unlock(input.value);
-        showCrearPin();
-      } catch (err2) {
-        box.textContent = err2.message;
-        box.hidden = false;
-        input.value = '';
-        input.focus();
-        submit.disabled = false;
-        submit.textContent = 'Entrar';
-      }
+    enviarForm(form, 'Entrar', async v => {
+      await S.unlock(v.pass);
+      pinTrasConectar(await S.leerPin());
     });
+    setTimeout(() => form.elements.pass.focus(), 50);
     $('#btn-olvido', L).addEventListener('click', olvidoPin);
   }
-
-  /* Elegir PIN: tras conectar con el token, o si se conectó con una versión anterior. */
-  function showCrearPin(sub) {
-    const L = pantalla('<div id="pin-box"></div>');
-    crearPinFlow($('#pin-box', L), sub, async pin => {
-      await S.setPassword(pin);
-      try { localStorage.removeItem(KEY_FALLOS); } catch (e) { /* nada */ }
-      boot();
-    });
-  }
-
-  /* Crear la cuenta (nombre + contraseña) desde un dispositivo ya conectado, o cambiar su contraseña. */
-  A.cuenta = auto => {
-    const nombre = S.getConfig().nombre;
-    modal({
-      title: nombre ? 'Cambiar contraseña de la cuenta' : 'Cuenta para otros dispositivos',
-      body: `${auto === true ? '<p style="margin-top:0"><b>Falta un paso:</b> crea tu cuenta para poder entrar desde el móvil u otros dispositivos.</p>' : ''}
-        <p class="hint" style="margin-top:0">Con este nombre y contraseña podrás entrar en cualquier dispositivo sin volver a pegar el token.</p>
-        ${nombre ? `<input type="hidden" name="nombre" value="${esc(nombre)}"><p>Usuario: <b>${esc(nombre)}</b></p>` : F.text('nombre', 'Nombre de usuario', '', NOATTR + ' autocomplete="username"')}
-        <label class="field"><span>${nombre ? 'Nueva contraseña' : 'Contraseña'} (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
-        <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
-        <p class="hint">El token necesita permiso de escritura también en el repositorio <b>cuentas</b>.</p>`,
-      submitText: nombre ? 'Cambiar' : 'Crear cuenta',
-      onSubmit(v, form) {
-        v.nombre = String(v.nombre || '').trim();
-        validarCuenta(v);
-        const submit = $('button[type=submit]', form);
-        const box = $('.form-error', form);
-        submit.disabled = true;
-        submit.textContent = 'Guardando…';
-        (async () => {
-          if (!nombre && await S.existeCuenta(v.nombre) && !confirm(`Ya existe una cuenta «${v.nombre}». ¿Reemplazarla?`)) fail('Elige otro nombre de usuario');
-          await S.guardarCuenta(v.nombre, v.pass);
-        })().then(() => {
-          closeModal();
-          toast(nombre ? 'Contraseña cambiada' : `Cuenta «${v.nombre}» creada`);
-        }, err => {
-          box.textContent = err.message;
-          box.hidden = false;
-          submit.disabled = false;
-          submit.textContent = nombre ? 'Cambiar' : 'Crear cuenta';
-        });
-        return false;
-      }
-    });
-  };
 
   A.bloquear = () => { S.lock(); showUnlock(); };
   A['cambiar-pass'] = () => {
@@ -1477,10 +1427,10 @@
       async onComplete(pin, a) {
         a.busy(true);
         try { await S.checkPassword(pin); } catch (e) { a.busy(false); return a.error('El PIN actual no es correcto'); }
-        crearPinFlow(box, null, async nuevo => {
-          await S.setPassword(nuevo);
+        crearPinFlow(box, 'Será el nuevo PIN de todos tus dispositivos.', async nuevo => {
+          await S.guardarPin(nuevo);
           closeModal();
-          toast('PIN cambiado');
+          toast('PIN cambiado en todos tus dispositivos');
         });
       }
     });
@@ -1490,8 +1440,8 @@
     const c = S.getConfig();
     if (!c) return showLogin();
     if (c.mode !== 'local') {
-      if (c.token && !c.enc) { S.setToken(c.token); return showCrearPin(); } // conexión antigua sin PIN
-      if (!c.enc && S.token) return showCrearPin(); // conectado pero sin terminar de elegir el PIN
+      if (c.token && !c.enc) { S.setToken(c.token); delete c.token; S.setConfig(c); } // conexión antigua sin PIN
+      if (!c.enc && S.token) { try { return pinTrasConectar(await S.leerPin()); } catch (e) { return showLogin(e.message); } }
       if (!c.enc) return showLogin();
       if (!S.token) return showUnlock();
     }
@@ -1501,6 +1451,11 @@
     $('#view').innerHTML = '<p class="loading">Cargando…</p>';
     setStatus('loading');
     try {
+      if (c.mode !== 'local') {
+        let seguir = true;
+        try { seguir = await sincronizarPin(); } catch (e) { console.warn('No se pudo comprobar el PIN del repositorio', e); }
+        if (!seguir) return;
+      }
       const data = await S.load();
       const nuevo = !data;
       D = C.normalize(data || C.defaultData());

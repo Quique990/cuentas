@@ -1,7 +1,8 @@
 /*
  * Guardado de datos.
  *  - Modo GitHub: lee y escribe un archivo JSON en tu repositorio privado mediante la API de GitHub.
- *    El token se guarda cifrado con la contraseña de la app (PBKDF2 + AES-GCM); sin la contraseña no se puede usar.
+ *    El token se guarda cifrado con el PIN de la app (PBKDF2 + AES-GCM); sin el PIN no se puede usar.
+ *    El PIN es el mismo en todos los dispositivos: su huella está en pin.json del repositorio privado.
  *  - Modo local: guarda los datos solo en este navegador (para probar).
  */
 (function () {
@@ -11,10 +12,6 @@
   const KEY_SES = 'cuentas.sesion';
   const API = 'https://api.github.com';
   const ITER = 310000;
-  // Repositorio público de la app: aquí se guardan las cuentas (cifradas) para entrar desde otros dispositivos.
-  const APP_REPO = 'Quique990/cuentas';
-  const ITER_CUENTA = 600000; // el archivo es público: más iteraciones para frenar ataques de fuerza bruta
-  const MIN_PASS = 8;
 
   function b64enc(str) {
     const bytes = new TextEncoder().encode(str);
@@ -79,63 +76,54 @@
     async checkPassword(pw) {
       await descifrar(this.getConfig().enc, pw);
     },
-    async setPassword(pw) {
+    async setPassword(pw, pinId) {
       if (!this.token) throw new Error('La app está bloqueada');
       const c = this.getConfig();
       c.enc = await cifrar(this.token, pw);
       c.enc.pin = /^\d+$/.test(pw);
       c.enc.len = pw.length;
+      if (pinId) c.enc.pinId = pinId;
+      delete c.nombre;
       delete c.token; // nunca se guarda el token sin cifrar
       this.setConfig(c);
     },
 
-    // ---------- Cuenta (nombre + contraseña) para entrar desde cualquier dispositivo ----------
-    // Archivo público cuentas/<hash del nombre>.json en el repo de la app. Dentro, cifrado con la
-    // contraseña: token, usuario de GitHub, repo y archivo de datos. El nombre no aparece en claro.
-    MIN_PASS,
-    async rutaCuenta(nombre) {
-      const n = String(nombre).trim().toLowerCase();
-      const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mis-cuentas:' + n)));
-      return `/repos/${APP_REPO}/contents/cuentas/${Array.from(h.slice(0, 16), b => b.toString(16).padStart(2, '0')).join('')}.json`;
-    },
-    async leerCuenta(nombre) {
-      let r;
-      try {
-        r = await fetch(API + await this.rutaCuenta(nombre), { cache: 'no-store', headers: { 'Accept': 'application/vnd.github+json' } });
-      } catch (e) { throw new Error('Sin conexión con GitHub'); }
-      if (r.status === 404) return null;
-      if (r.status === 403 || r.status === 429) throw new Error('GitHub limita los intentos. Prueba dentro de un rato.');
-      if (!r.ok) throw new Error('Error de GitHub (' + r.status + ')');
-      const j = await r.json();
-      return { sha: j.sha, cuenta: JSON.parse(b64dec(j.content)) };
-    },
-    /* Entrar con nombre y contraseña: deja el dispositivo conectado (falta elegir el PIN). */
-    async iniciarSesion(nombre, pw) {
-      const f = await this.leerCuenta(nombre);
-      if (!f) throw new Error(`No existe ninguna cuenta «${String(nombre).trim()}». Créala primero en el dispositivo donde ya usas la app (te lo ofrece al entrar, o en Ajustes) o pulsa Registrarse.`);
-      let datos;
-      try { datos = JSON.parse(await descifrar(f.cuenta.enc, pw)); } catch (e) { throw new Error('Contraseña incorrecta'); }
-      this.setConfig({ mode: 'github', owner: datos.owner, repo: datos.repo, path: datos.path, nombre: String(nombre).trim() });
-      this.setToken(datos.token);
-    },
-    /* Crea o actualiza la cuenta con el token que hay en memoria. */
-    async guardarCuenta(nombre, pw) {
-      if (!this.token) throw new Error('La app está bloqueada');
-      if (String(pw).length < MIN_PASS) throw new Error(`La contraseña debe tener al menos ${MIN_PASS} caracteres`);
+    // ---------- PIN compartido entre dispositivos ----------
+    // pin.json en el repositorio privado (junto al archivo de datos): huella PBKDF2 del PIN, no el PIN.
+    // Así todos los dispositivos usan el mismo PIN.
+    pinPath() {
       const c = this.getConfig();
-      const enc = await cifrar(JSON.stringify({ token: this.token, owner: c.owner, repo: c.repo, path: c.path }), pw, ITER_CUENTA);
-      const existente = await this.leerCuenta(nombre);
-      const body = { message: 'Cuenta de acceso', content: b64enc(JSON.stringify({ v: 1, enc })) };
-      if (existente) body.sha = existente.sha;
-      const r = await this.req(await this.rutaCuenta(nombre), { method: 'PUT', body });
-      if (r.status === 403 || r.status === 404) {
-        throw new Error(`El token no puede escribir en el repositorio ${APP_REPO}. En GitHub, edita el token y añade ese repositorio con permiso Contents: Read and write.`);
-      }
-      if (!r.ok) throw new Error('No se pudo guardar la cuenta (' + r.status + ')');
-      c.nombre = String(nombre).trim();
-      this.setConfig(c);
+      const dir = c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/') + 1) : '';
+      return `${this.repoPath()}/contents/${(dir + 'pin.json').split('/').map(encodeURIComponent).join('/')}`;
     },
-    existeCuenta: async function (nombre) { return !!(await this.leerCuenta(nombre)); },
+    async huellaPin(pin, salt, iter) {
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64ToU8(salt), iterations: iter, hash: 'SHA-256' }, base, 256);
+      return u8ToB64(new Uint8Array(bits));
+    },
+    /* Devuelve {sha, pin: {id, len, salt, iter, hash}} o null si aún no hay PIN guardado. */
+    async leerPin() {
+      const r = await this.req(this.pinPath());
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error('No se pudo leer el PIN (' + r.status + ')');
+      const j = await r.json();
+      return { sha: j.sha, pin: JSON.parse(b64dec(j.content)) };
+    },
+    async pinCoincide(pin, p) {
+      return p && String(pin).length === p.len && await this.huellaPin(pin, p.salt, p.iter) === p.hash;
+    },
+    /* Guarda el PIN en el repo y cifra el token de este dispositivo con él. */
+    async guardarPin(pin) {
+      if (!this.token) throw new Error('La app está bloqueada');
+      const salt = u8ToB64(crypto.getRandomValues(new Uint8Array(16)));
+      const p = { id: Date.now().toString(36), len: pin.length, iter: ITER, salt, hash: await this.huellaPin(pin, salt, ITER) };
+      const actual = await this.leerPin();
+      const body = { message: 'PIN de la app', content: b64enc(JSON.stringify(p)) };
+      if (actual) body.sha = actual.sha;
+      const r = await this.req(this.pinPath(), { method: 'PUT', body });
+      if (!r.ok) throw new Error('No se pudo guardar el PIN (' + r.status + ')');
+      await this.setPassword(pin, p.id);
+    },
 
     // ---------- GitHub ----------
     repoPath() {
