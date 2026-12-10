@@ -173,10 +173,12 @@
 
     async testConnection() {
       const r = await this.req(this.repoPath());
-      if (r.status === 404 || r.status === 403) throw new Error('No se encuentra el repositorio o el token no tiene acceso a él');
+      const c = this.getConfig();
+      const nom = `${c.owner}/${c.repo}`;
+      if (r.status === 404 || r.status === 403) throw new Error(`No se encuentra el repositorio ${nom} o el token no tiene acceso a él. Revisa el usuario y el nombre del repositorio.`);
       if (!r.ok) throw new Error('Error de GitHub (' + r.status + ')');
       const j = await r.json();
-      if (j.permissions && j.permissions.push === false) throw new Error('El token no tiene permiso de escritura en el repositorio');
+      if (j.permissions && j.permissions.push === false) throw new Error(`El token no tiene permiso de escritura en ${nom}`);
       return { privado: !!j.private };
     },
 

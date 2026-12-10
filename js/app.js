@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 8; // igual que el ?v= de index.html
+  const APP_VERSION = 9; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
@@ -1196,7 +1196,7 @@
         ${F.text('repo', 'Repositorio privado de datos', c.repo || '', NOATTR + ' placeholder="Ej. cuentas-datos"')}
         ${F.text('path', 'Archivo de datos', c.path || 'datos.json', NOATTR)}
         <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="off"></label>
-        <details class="avanzadas"><summary>Crear cuenta con nombre y contraseña (opcional)</summary>
+        <details class="avanzadas" id="reg-cuenta"><summary>Crear cuenta con nombre y contraseña (opcional)</summary>
           <p class="hint">Para entrar en otros dispositivos sin el token. El token necesita además permiso de escritura en el repositorio <b>cuentas</b>.</p>
           ${F.text('nombre', 'Nombre de usuario', '', NOATTR + ' autocomplete="username"')}
           <label class="field"><span>Contraseña (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
@@ -1208,7 +1208,8 @@
     $('#btn-volver', L).addEventListener('click', () => showLogin());
     enviarForm($('#reg-form', L), 'Continuar', async v => {
       if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena los datos de GitHub y el token');
-      const conCuenta = !!(v.nombre || v.pass);
+      // Solo si el desplegable está abierto: el navegador puede autorrellenar esos campos aunque estén ocultos
+      const conCuenta = $('#reg-cuenta', L).open && !!(v.nombre || v.pass);
       if (conCuenta) validarCuenta(v);
       S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path });
       S.setToken(v.token);
