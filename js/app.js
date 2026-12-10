@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 7; // igual que el ?v= de index.html
+  const APP_VERSION = 8; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
@@ -1192,29 +1192,33 @@
       <h2 class="login-sub">Registrarse</h2>
       <form id="reg-form" novalidate>
         <div class="form-error"${err ? '' : ' hidden'}>${esc(err || '')}</div>
-        <p class="hint" style="margin-top:0"><b>Tu cuenta</b>: con esto entrarás desde cualquier dispositivo.</p>
-        ${F.text('nombre', 'Nombre de usuario', c.nombre || '', NOATTR + ' autocomplete="username"')}
-        <label class="field"><span>Contraseña (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
-        <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
-        <p class="hint"><b>GitHub</b>: dónde se guardan tus datos.</p>
         ${F.text('owner', 'Usuario de GitHub', c.owner || '', NOATTR)}
         ${F.text('repo', 'Repositorio privado de datos', c.repo || '', NOATTR + ' placeholder="Ej. cuentas-datos"')}
         ${F.text('path', 'Archivo de datos', c.path || 'datos.json', NOATTR)}
         <label class="field"><span>Token de acceso (fine-grained)</span><input name="token" type="password" autocomplete="off"></label>
-        <button class="btn primary block" type="submit">Registrarse</button>
+        <details class="avanzadas"><summary>Crear cuenta con nombre y contraseña (opcional)</summary>
+          <p class="hint">Para entrar en otros dispositivos sin el token. El token necesita además permiso de escritura en el repositorio <b>cuentas</b>.</p>
+          ${F.text('nombre', 'Nombre de usuario', '', NOATTR + ' autocomplete="username"')}
+          <label class="field"><span>Contraseña (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
+          <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
+        </details>
+        <button class="btn primary block" type="submit">Continuar</button>
       </form>
-      <p class="hint">El token necesita permiso <b>Contents: Read and write</b> en tu repositorio de datos y en <b>cuentas</b> (donde se guarda tu cuenta, cifrada con tu contraseña). Cómo crearlo: mira el README del proyecto.</p>`);
+      <p class="hint">Después elegirás un PIN. El token se guarda cifrado en este dispositivo. Cómo crearlo: mira el README del proyecto.</p>`);
     $('#btn-volver', L).addEventListener('click', () => showLogin());
-    enviarForm($('#reg-form', L), 'Registrarse', async v => {
-      validarCuenta(v);
-      if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena los datos de GitHub');
+    enviarForm($('#reg-form', L), 'Continuar', async v => {
+      if (!v.owner || !v.repo || !v.path || !v.token) fail('Rellena los datos de GitHub y el token');
+      const conCuenta = !!(v.nombre || v.pass);
+      if (conCuenta) validarCuenta(v);
       S.setConfig({ mode: 'github', owner: v.owner, repo: v.repo, path: v.path });
       S.setToken(v.token);
       try {
         const r = await S.testConnection();
         if (!r.privado && !confirm('¡Ojo! Ese repositorio es PÚBLICO y cualquiera podría ver tus datos. ¿Continuar igualmente?')) fail('Usa un repositorio privado para tus datos');
-        if (await S.existeCuenta(v.nombre) && !confirm(`Ya existe una cuenta «${v.nombre}». ¿Reemplazarla con estos datos y esta contraseña?`)) fail('Elige otro nombre de usuario');
-        await S.guardarCuenta(v.nombre, v.pass);
+        if (conCuenta) {
+          if (await S.existeCuenta(v.nombre) && !confirm(`Ya existe una cuenta «${v.nombre}». ¿Reemplazarla con estos datos y esta contraseña?`)) fail('Elige otro nombre de usuario');
+          await S.guardarCuenta(v.nombre, v.pass);
+        }
       } catch (e) { S.lock(); throw e; }
       showCrearPin();
     });
@@ -1481,7 +1485,6 @@
     });
   };
 
-  let cuentaOfrecida = false;
   async function boot() {
     const c = S.getConfig();
     if (!c) return showLogin();
@@ -1505,8 +1508,6 @@
       if (nuevo || fotos) await persist();
       else setStatus('ok');
       if (nuevo) toast('Datos nuevos creados');
-      const cfg = S.getConfig();
-      if (cfg.mode !== 'local' && !cfg.nombre && !cuentaOfrecida) { cuentaOfrecida = true; A.cuenta(true); }
     } catch (e) {
       showLogin(e.message);
     }
