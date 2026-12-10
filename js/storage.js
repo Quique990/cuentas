@@ -112,9 +112,9 @@
     /* Entrar con nombre y contraseña: deja el dispositivo conectado (falta elegir el PIN). */
     async iniciarSesion(nombre, pw) {
       const f = await this.leerCuenta(nombre);
-      if (!f) throw new Error('Nombre o contraseña incorrectos');
+      if (!f) throw new Error(`No existe ninguna cuenta «${String(nombre).trim()}». Créala primero en el dispositivo donde ya usas la app (te lo ofrece al entrar, o en Ajustes) o pulsa Registrarse.`);
       let datos;
-      try { datos = JSON.parse(await descifrar(f.cuenta.enc, pw)); } catch (e) { throw new Error('Nombre o contraseña incorrectos'); }
+      try { datos = JSON.parse(await descifrar(f.cuenta.enc, pw)); } catch (e) { throw new Error('Contraseña incorrecta'); }
       this.setConfig({ mode: 'github', owner: datos.owner, repo: datos.repo, path: datos.path, nombre: String(nombre).trim() });
       this.setToken(datos.token);
     },

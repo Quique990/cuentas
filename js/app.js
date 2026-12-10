@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 6; // igual que el ?v= de index.html
+  const APP_VERSION = 7; // igual que el ?v= de index.html
   const C = window.Core;
   const S = window.Store;
 
@@ -1338,7 +1338,7 @@
     closeModal();
     const L = $('#login');
     L.hidden = false;
-    L.innerHTML = `<div class="login-card"><h1>Mis cuentas</h1>${html}</div>`;
+    L.innerHTML = `<div class="login-card"><h1>Mis cuentas</h1>${html}<p class="hint" style="text-align:center;margin-bottom:0">Versión ${APP_VERSION}</p></div>`;
     return L;
   }
 
@@ -1427,11 +1427,12 @@
   }
 
   /* Crear la cuenta (nombre + contraseña) desde un dispositivo ya conectado, o cambiar su contraseña. */
-  A.cuenta = () => {
+  A.cuenta = auto => {
     const nombre = S.getConfig().nombre;
     modal({
       title: nombre ? 'Cambiar contraseña de la cuenta' : 'Cuenta para otros dispositivos',
-      body: `<p class="hint" style="margin-top:0">Con este nombre y contraseña podrás entrar en cualquier dispositivo sin volver a pegar el token.</p>
+      body: `${auto === true ? '<p style="margin-top:0"><b>Falta un paso:</b> crea tu cuenta para poder entrar desde el móvil u otros dispositivos.</p>' : ''}
+        <p class="hint" style="margin-top:0">Con este nombre y contraseña podrás entrar en cualquier dispositivo sin volver a pegar el token.</p>
         ${nombre ? `<input type="hidden" name="nombre" value="${esc(nombre)}"><p>Usuario: <b>${esc(nombre)}</b></p>` : F.text('nombre', 'Nombre de usuario', '', NOATTR + ' autocomplete="username"')}
         <label class="field"><span>${nombre ? 'Nueva contraseña' : 'Contraseña'} (mínimo ${S.MIN_PASS} caracteres)</span><input name="pass" type="password" autocomplete="new-password"></label>
         <label class="field"><span>Repite la contraseña</span><input name="pass2" type="password" autocomplete="new-password"></label>
@@ -1480,6 +1481,7 @@
     });
   };
 
+  let cuentaOfrecida = false;
   async function boot() {
     const c = S.getConfig();
     if (!c) return showLogin();
@@ -1503,6 +1505,8 @@
       if (nuevo || fotos) await persist();
       else setStatus('ok');
       if (nuevo) toast('Datos nuevos creados');
+      const cfg = S.getConfig();
+      if (cfg.mode !== 'local' && !cfg.nombre && !cuentaOfrecida) { cuentaOfrecida = true; A.cuenta(true); }
     } catch (e) {
       showLogin(e.message);
     }
